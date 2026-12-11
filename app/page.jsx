@@ -59,7 +59,7 @@ export default async function Home(){
 
     <div className="section">
       <div className="sectionhead"><div><h2>Worth investigating</h2><p>Transparent heuristic hidden-gem signal, not a quality verdict.</p></div><Link className="button" href="/hidden-gems">See hidden gems</Link></div>
-      <div className="grid">{gems.map(p=><ProjectCard key={p.id} p={p}/>)}</div>
+      <div className="grid">{gems.map(p=><ProjectCard key={p.id} p={p} showGem/>)}</div>
     </div>
 
     <div className="footer">Source: BharatCode Build League project page · Atlas-derived signals are research aids.</div>
