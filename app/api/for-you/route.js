@@ -112,7 +112,6 @@ export async function POST(request) {
       profileSummary: active.length ? 'Atlas detected interest in ' + active.slice(0, 5).join(', ') + '.' : 'Atlas could not detect specific interests. Try selecting some below.',
       notFound,
       detected: userProfile.detected,
-      recommendations,
       strongMatches: recommendations.filter((x) => x.score >= STRONG_MATCH_SCORE).slice(0, 6),
       worthExploring: recommendations.filter((x) => x.score < STRONG_MATCH_SCORE).slice(0, 8)
     });
