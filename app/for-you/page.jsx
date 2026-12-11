@@ -83,7 +83,7 @@ export default function ForYou(){
   };
 
   const addProfile=e=>{
-    e.preventDefault();
+    e?.preventDefault?.();
     const value=extra.trim();
     if(!value||repos.includes(value)||repos.length>=MAX_PROFILES-1) return;
     setRepos([...repos,value]);
@@ -113,7 +113,7 @@ export default function ForYou(){
             {repos.map((x,i)=><span className="chip" key={x+'-'+i}>{x}<button type="button" aria-label={'Remove '+x} onClick={()=>setRepos(repos.filter((_,j)=>j!==i))} style={{marginLeft:8}}>×</button></span>)}
           </div>
           {repos.length<MAX_PROFILES-1&&<div style={{display:'flex',gap:8,marginTop:10}}>
-            <input className="input" aria-label="Another GitHub profile" value={extra} onChange={e=>setExtra(e.target.value)} placeholder="Another username or profile URL" maxLength={200} style={{flex:1}}/>
+            <input className="input" aria-label="Another GitHub profile" value={extra} onChange={e=>setExtra(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addProfile(e);}}} placeholder="Another username or profile URL" maxLength={200} style={{flex:1}}/>
             <button type="button" onClick={addProfile} className="tag">+ Add</button>
           </div>}
           <label className="label" htmlFor="fy-building" style={{marginTop:18}}>What are you building?</label>
