@@ -3,11 +3,11 @@ import {classify,relevance,hiddenGem,SIGNALS} from '@/lib/source';
 
 const FLAG_LABELS={duplicate_repo:'Shared repository',minimal_description:'Minimal description'};
 
-export default function ProjectCard({p,compact=false}){
+export default function ProjectCard({p,compact=false,showGem=false}){
   const signals=Object.entries(classify(p)).filter(([,v])=>v).map(([k])=>k);
   const gem=hiddenGem(p);
-  // Only explicitly selected shortlist entries receive the distinction.
-  const isGem=Number.isFinite(p.gem) && p.gem===gem;
+  // Gem badges are reserved for dedicated hidden-gem shortlists.
+  const isGem=showGem && Number.isFinite(p.gem) && p.gem===gem;
   return (
     <article className="card">
       <div className="cardhead">
