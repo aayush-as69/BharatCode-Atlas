@@ -48,3 +48,12 @@ test('snapshots never keep raw file previews', () => {
   assert.equal(compactIntelligence({ ok: false }), null);
   assert.ok(text.length < 2000);
 });
+
+
+test('malformed research status and collection fall back to supported values', () => {
+  const storage = memoryStorage({ [RESEARCH_KEY]: JSON.stringify([{ id: 'x', project: { id: 'p' }, status: 'undefined', collection: 12, whySaved: null }]) });
+  const [entry] = loadResearch(storage);
+  assert.equal(entry.status, 'To Study');
+  assert.equal(entry.collection, 'General');
+  assert.equal(entry.whySaved, '');
+});
