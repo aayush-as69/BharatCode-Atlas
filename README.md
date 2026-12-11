@@ -5,7 +5,7 @@
 **What should I investigate next, and what can I learn from how other teams built it?**
 
 A project-discovery and research workspace for the BharatCode Build League.
-Explore 294 projects, compare how they were built, and keep your own research notes.
+Explore the Build League project corpus, compare how teams built their projects, and keep your own research notes.
 
 [![CI](https://github.com/aayush-as69/BharatCode-Atlas/actions/workflows/atlas-ci.yml/badge.svg)](https://github.com/aayush-as69/BharatCode-Atlas/actions/workflows/atlas-ci.yml)
 ![Next.js 15](https://img.shields.io/badge/Next.js-15-black)
@@ -134,7 +134,7 @@ Direct production dependencies are pinned in `package.json` (Next.js 15.5.x, Rea
 
 **Tests:** `npm test` runs `node:test` suites for scoring, retrieval, redaction, repository heuristics, the rate limiter, request-body caps, dataset integrity, browser storage, the GitHub inspector (against a mocked GitHub) and both API routes. No network or extra dependencies are needed.
 
-**GitHub calls:** every request has an 8 second timeout, results are cached in memory, failures are cached for two minutes so a page cannot hammer GitHub while it is rate limiting, and `/intelligence` samples the 24 top-ranked repositories per request with bounded concurrency (never at build time).
+**GitHub calls:** every request has an 8 second timeout, successful inspections are cached in memory for one hour, failures are cached for five minutes so a page cannot hammer GitHub while it is rate limiting, and `/intelligence` samples the 12 top-ranked repositories per request with bounded concurrency (never at build time).
 
 ### CI
 
@@ -168,3 +168,12 @@ Possible future work:
 ## Repository
 
 [`aayush-as69/BharatCode-Atlas`](https://github.com/aayush-as69/BharatCode-Atlas)
+
+
+### Audit remediation and deployment notes
+
+- **GitHub usage:** Repository inspection deduplicates simultaneous requests within an instance, caches successful inspections for an hour, samples only 12 repositories on the intelligence page, and backs off for five minutes after a GitHub quota response. Next.js fetch revalidation is also enabled. These measures do not guarantee a globally shared quota across serverless instances; for high-traffic deployment use a persistent shared cache and platform-level rate limits.
+- **AI gateway:** The researcher attempts the Responses API, then falls back to Chat Completions only when the gateway reports an unsupported endpoint (404/405/501). Actual BharatCode model compatibility must be checked with the deployment's own credentials. Never commit keys.
+- **Research notes:** Notes live only in browser storage. Entries deleted in another tab are not silently recreated when a stale editor attempts to save.
+- **HTTP and accessibility:** Verify project 404/redirect status codes on the deployed host; mobile navigation supports Escape and For You submits with Enter.
+- **Release gate:** Run `npm ci && npm run verify:js && npm run verify:data && npm test && npm run build && npm run audit:prod` before merging. A successful local build does not prove real upstream API compatibility.
