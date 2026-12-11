@@ -3,10 +3,10 @@
 import {useEffect,useState} from 'react';
 import Link from 'next/link';
 import Nav from '@/components/Nav';
-import {loadResearch,saveResearch,newEntryId,EMPTY_NOTES,RESEARCH_KEY} from '@/lib/research-storage';
+import {loadResearch,saveResearch,newEntryId,EMPTY_NOTES,RESEARCH_KEY,RESEARCH_STATUSES,RESEARCH_COLLECTIONS} from '@/lib/research-storage';
 
-const statuses=['To Study','Studying','Learned','Applied'];
-const collections=['Agent Architecture','RAG Research','Security','Developer Tools','Voice AI','Vision / OCR','Governance','Civic Tech','General'];
+const statuses=RESEARCH_STATUSES;
+const collections=RESEARCH_COLLECTIONS;
 
 export default function Research(){
   const [items,setItems]=useState([]);
@@ -19,7 +19,12 @@ export default function Research(){
   useEffect(()=>{
     setItems(loadResearch());
     // Keep several open tabs in sync.
-    const onStorage=e=>{if(e.key===RESEARCH_KEY||e.key===null) setItems(loadResearch());};
+    const onStorage=e=>{if(e.key===RESEARCH_KEY||e.key===null){
+      const current=loadResearch();
+      setItems(current);
+      setSelected(previous=>previous && !current.some(x=>x.id===previous.id) ? null : previous);
+      setMessage('Research library updated in another tab.');
+    }};
     window.addEventListener('storage',onStorage);
     return ()=>window.removeEventListener('storage',onStorage);
   },[]);
@@ -44,9 +49,15 @@ export default function Research(){
     if(!form.project?.id) return;
     const now=new Date().toISOString();
     const nextItem={...form,id:form.id||newEntryId(),createdAt:form.createdAt||now,updatedAt:now};
-    const next=items.some(x=>x.id===nextItem.id)
-      ?items.map(x=>x.id===nextItem.id?nextItem:x)
-      :[nextItem,...items];
+    const latest=loadResearch();
+    if(form.id && !latest.some(x=>x.id===form.id)) {
+      setMessage('This entry was deleted in another tab. It was not restored.');
+      setSelected(null);
+      return;
+    }
+    const next=latest.some(x=>x.id===nextItem.id)
+      ?latest.map(x=>x.id===nextItem.id?nextItem:x)
+      :[nextItem,...latest];
     if(persist(next)){
       setSelected(nextItem);
       setForm(nextItem);
@@ -55,7 +66,7 @@ export default function Research(){
   }
 
   function remove(id){
-    if(persist(items.filter(x=>x.id!==id))) setSelected(null);
+    if(persist(loadResearch().filter(x=>x.id!==id))) setSelected(null);
   }
 
   function update(key,value){setForm(f=>({...f,[key]:value}));}
