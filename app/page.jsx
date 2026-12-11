@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import Nav from '@/components/Nav';
 import ProjectCard from '@/components/ProjectCard';
-import {getProjects,classify,hiddenGem,SIGNALS} from '@/lib/source';
+import {selectHiddenGems} from '@/lib/signals';
+import {getProjects,classify,SIGNALS} from '@/lib/source';
 
 export const metadata={title:'Overview'};
 
@@ -12,10 +13,7 @@ export default async function Home(){
   const classified=projects.map(p=>classify(p));
   const counts=Object.fromEntries(categories.map(k=>[k,classified.filter(c=>c[k]).length]));
   const top=[...projects].sort((a,b)=>b.github_stars-a.github_stars||a.rank-b.rank).slice(0,6);
-  const gems=[...projects]
-    .filter(p=>!p.quality_flags?.includes('minimal_description'))
-    .sort((a,b)=>hiddenGem(b)-hiddenGem(a)||a.rank-b.rank)
-    .slice(0,5);
+  const gems=selectHiddenGems(projects,5);
 
   return <div className="shell"><Nav/><main id="main" className="main">
     <div className="eyebrow">Build League intelligence</div>
