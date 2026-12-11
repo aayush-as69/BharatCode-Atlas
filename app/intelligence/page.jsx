@@ -10,8 +10,8 @@ export const metadata={title:'Repository intelligence'};
 // failures are remembered briefly by lib/github.js.
 export const dynamic='force-dynamic';
 
-const SAMPLE_SIZE=24;
-const CONCURRENCY=4;
+const SAMPLE_SIZE=12;
+const CONCURRENCY=2;
 
 export default async function Intelligence(){
   const projects=await getProjects();
