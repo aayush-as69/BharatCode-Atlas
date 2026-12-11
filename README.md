@@ -122,7 +122,7 @@ Copy `.env.example` to `.env.local` (git-ignored). Every variable is optional.
 
 Both routes accept only `application/json` (415 otherwise), refuse browser-declared cross-site requests (403), and give up on a request body that stalls for 5 seconds (408). Project text sent to the model is escaped so it cannot close the evidence fence.
 
-Rate limits are keyed by client IP. A header the platform does not overwrite can be forged, so Atlas trusts only: the header named by `TRUSTED_IP_HEADER` when set; on Vercel, `x-vercel-forwarded-for` or `x-real-ip`; otherwise the **last** `x-forwarded-for` hop. A bare `x-real-ip` is not trusted off-platform. Counters live in memory per server instance, so on serverless platforms this is a best-effort guard, not a global quota. Use a shared store or your platform's rate limiting if you need strict quotas.
+Rate limits are keyed by client IP. A header the platform does not overwrite can be forged, so Atlas trusts only: the header named by `TRUSTED_IP_HEADER` when set; on Vercel, `x-vercel-forwarded-for` or `x-real-ip`; otherwise the **last** `x-forwarded-for` hop only when `TRUST_PROXY_XFF=true` and a trusted reverse proxy overwrites/appends the header. A bare `x-real-ip` is not trusted off-platform. Without a trusted proxy configuration, all requests share the `unknown` client key; configure your deployment proxy explicitly before exposing the API publicly. Counters live in memory per server instance, so on serverless platforms this is a best-effort guard, not a global quota. Use a shared store or your platform's rate limiting if you need strict quotas.
 
 ### Dependencies
 
