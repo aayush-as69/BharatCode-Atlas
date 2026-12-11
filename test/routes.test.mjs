@@ -40,7 +40,7 @@ test('research: validates the question', async () => {
   assert.equal((await call(research, { question: '   ' })).status, 400);
   assert.equal((await call(research, { question: 42 })).status, 400);
   assert.equal((await call(research, {})).status, 400);
-  assert.equal((await call(research, { question: 'x'.repeat(601) })).status, 413);
+  assert.equal((await call(research, { question: 'x'.repeat(601) })).status, 400);
 });
 
 test('research: chunked oversized body is rejected even without Content-Length', async () => {
@@ -196,4 +196,15 @@ test('for-you: a profile that does not exist is reported, not silently dropped',
     assert.deepEqual(body.notFound, ['ghost-user']);
     assert.deepEqual(body.github.profiles, ['real-user']);
   } finally { net.restore(); }
+});
+
+
+test('research: malformed requests from different clients do not exhaust shared capacity', async () => {
+  for (let i = 0; i < 61; i++) {
+    const req = new Request('http://atlas.test/api', {
+      method: 'POST', body: '{}', headers: { 'content-type': 'text/plain', 'x-forwarded-for': nextIp() }
+    });
+    assert.equal((await research(req)).status, 415);
+  }
+  assert.equal((await call(research, { question: 'security' })).status, 200);
 });
