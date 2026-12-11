@@ -103,7 +103,7 @@ test('for-you: free-text input yields strong matches without any GitHub call', a
     const data = await res.json();
     assert.equal(res.status, 200);
     assert.ok(data.strongMatches.length > 0, 'strong matches must be reachable');
-    assert.ok(data.recommendations.every((r) => r.score > 0));
+    assert.ok([...data.strongMatches, ...data.worthExploring].every((r) => r.score > 0));
     assert.ok(!('landscape' in data));
     assert.equal(net.calls.length, 0);
   } finally { net.restore(); }
@@ -138,7 +138,7 @@ test('for-you: GitHub data is used for detection but raw repositories are not ec
     assert.ok(data.detected.includes('Python'));
     assert.equal(data.github.repoCount, 1);
     assert.ok(!JSON.stringify(data).includes('secret-private-name'));
-    assert.ok(data.recommendations.length > 0);
+    assert.ok(data.strongMatches.length + data.worthExploring.length > 0);
   } finally { net.restore(); }
 });
 
