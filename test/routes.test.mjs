@@ -4,6 +4,7 @@ import { installFetch, jsonResponse } from './helpers/mock-fetch.mjs';
 
 delete process.env.BHARATCODE_API_KEY;
 delete process.env.GITHUB_TOKEN;
+process.env.TRUST_PROXY_XFF = 'true'; // simulated trusted reverse proxy in route tests
 
 const { POST: research } = await import('../app/api/research/route.js');
 const { POST: forYou } = await import('../app/api/for-you/route.js');
