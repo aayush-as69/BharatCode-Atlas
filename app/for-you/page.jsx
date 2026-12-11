@@ -83,7 +83,7 @@ export default function ForYou(){
   };
 
   const addProfile=e=>{
-    e.preventDefault();
+    e?.preventDefault?.();
     const value=extra.trim();
     if(!value||repos.includes(value)||repos.length>=MAX_PROFILES-1) return;
     setRepos([...repos,value]);
@@ -104,6 +104,7 @@ export default function ForYou(){
     <p className="sub">Build a research profile from your GitHub and interests. Atlas uses it to find projects worth studying.</p>
 
     <section className="panel section">
+      <form onSubmit={e=>{e.preventDefault();run();}}>
       <div className="two">
         <div>
           <label className="label" htmlFor="fy-github">GitHub profile</label>
@@ -111,10 +112,10 @@ export default function ForYou(){
           <div className="tags" style={{marginTop:10}}>
             {repos.map((x,i)=><span className="chip" key={x+'-'+i}>{x}<button type="button" aria-label={'Remove '+x} onClick={()=>setRepos(repos.filter((_,j)=>j!==i))} style={{marginLeft:8}}>×</button></span>)}
           </div>
-          {repos.length<MAX_PROFILES-1&&<form onSubmit={addProfile} style={{display:'flex',gap:8,marginTop:10}}>
-            <input className="input" aria-label="Another GitHub profile" value={extra} onChange={e=>setExtra(e.target.value)} placeholder="Another username or profile URL" maxLength={200} style={{flex:1}}/>
-            <button type="submit" className="tag">+ Add</button>
-          </form>}
+          {repos.length<MAX_PROFILES-1&&<div style={{display:'flex',gap:8,marginTop:10}}>
+            <input className="input" aria-label="Another GitHub profile" value={extra} onChange={e=>setExtra(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addProfile(e);}}} placeholder="Another username or profile URL" maxLength={200} style={{flex:1}}/>
+            <button type="button" onClick={addProfile} className="tag">+ Add</button>
+          </div>}
           <label className="label" htmlFor="fy-building" style={{marginTop:18}}>What are you building?</label>
           <textarea id="fy-building" className="input" rows="5" value={building} onChange={e=>setBuilding(e.target.value)} maxLength={1000} placeholder="I'm building an AI voice agent for customer support..."/>
         </div>
@@ -123,7 +124,7 @@ export default function ForYou(){
           <div className="tags" role="group" aria-labelledby="fy-interests" style={{marginTop:10}}>
             {interests.map(x=><button type="button" aria-pressed={selected.includes(x)} className={'tag '+(selected.includes(x)?'active':'')} key={x} onClick={()=>toggleInterest(x)}>{x}</button>)}
           </div>
-          <button className="button" type="button" style={{marginTop:20}} onClick={run} disabled={loading}>{loading?'Building your profile…':'Refresh recommendations →'}</button>
+          <button className="button" type="submit" style={{marginTop:20}} disabled={loading}>{loading?'Building your profile…':'Refresh recommendations →'}</button>
           <button type="button" className="tag" style={{marginTop:10,display:'block'}} onClick={clear}>Clear profile</button>
           {error&&<p role="alert" className="notice" style={{marginTop:12}}>{error}</p>}
           <div className="panel" style={{marginTop:14,padding:12}}>
@@ -132,6 +133,7 @@ export default function ForYou(){
           </div>
         </div>
       </div>
+      </form>
     </section>
 
     {result?.notFound?.length?<p className="notice section" role="status">Some profiles were not found and were left out: {result.notFound.join(', ')}. These recommendations reflect only the profiles that were found.</p>:null}

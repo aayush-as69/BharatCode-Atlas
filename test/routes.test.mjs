@@ -4,6 +4,7 @@ import { installFetch, jsonResponse } from './helpers/mock-fetch.mjs';
 
 delete process.env.BHARATCODE_API_KEY;
 delete process.env.GITHUB_TOKEN;
+process.env.TRUST_PROXY_XFF = 'true'; // simulated trusted reverse proxy in route tests
 
 const { POST: research } = await import('../app/api/research/route.js');
 const { POST: forYou } = await import('../app/api/for-you/route.js');
@@ -40,7 +41,7 @@ test('research: validates the question', async () => {
   assert.equal((await call(research, { question: '   ' })).status, 400);
   assert.equal((await call(research, { question: 42 })).status, 400);
   assert.equal((await call(research, {})).status, 400);
-  assert.equal((await call(research, { question: 'x'.repeat(601) })).status, 413);
+  assert.equal((await call(research, { question: 'x'.repeat(601) })).status, 400);
 });
 
 test('research: chunked oversized body is rejected even without Content-Length', async () => {
@@ -103,7 +104,7 @@ test('for-you: free-text input yields strong matches without any GitHub call', a
     const data = await res.json();
     assert.equal(res.status, 200);
     assert.ok(data.strongMatches.length > 0, 'strong matches must be reachable');
-    assert.ok(data.recommendations.every((r) => r.score > 0));
+    assert.ok([...data.strongMatches, ...data.worthExploring].every((r) => r.score > 0));
     assert.ok(!('landscape' in data));
     assert.equal(net.calls.length, 0);
   } finally { net.restore(); }
@@ -138,7 +139,7 @@ test('for-you: GitHub data is used for detection but raw repositories are not ec
     assert.ok(data.detected.includes('Python'));
     assert.equal(data.github.repoCount, 1);
     assert.ok(!JSON.stringify(data).includes('secret-private-name'));
-    assert.ok(data.recommendations.length > 0);
+    assert.ok(data.strongMatches.length + data.worthExploring.length > 0);
   } finally { net.restore(); }
 });
 
@@ -196,4 +197,15 @@ test('for-you: a profile that does not exist is reported, not silently dropped',
     assert.deepEqual(body.notFound, ['ghost-user']);
     assert.deepEqual(body.github.profiles, ['real-user']);
   } finally { net.restore(); }
+});
+
+
+test('research: malformed requests from different clients do not exhaust shared capacity', async () => {
+  for (let i = 0; i < 61; i++) {
+    const req = new Request('http://atlas.test/api', {
+      method: 'POST', body: '{}', headers: { 'content-type': 'text/plain', 'x-forwarded-for': nextIp() }
+    });
+    assert.equal((await research(req)).status, 415);
+  }
+  assert.equal((await call(research, { question: 'security' })).status, 200);
 });

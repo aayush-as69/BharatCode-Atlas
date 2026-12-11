@@ -158,3 +158,25 @@ test('parseRepoUrl: unsafe owner or repo names are rejected', () => {
   }
   assert.deepEqual(parseRepoUrl('https://github.com/Owner-1/repo.name_2'), { owner: 'Owner-1', repo: 'repo.name_2' });
 });
+
+
+test('GitHub inspections never exceed four simultaneous outbound requests', async () => {
+  clearInspectionCache();
+  let active = 0;
+  let peak = 0;
+  const net = installFetch(async (url) => {
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise((resolve) => setTimeout(resolve, 3));
+    active--;
+    const match = String(url).match(/\/repos\/([^/]+\/[^/?]+)/);
+    return githubHandler(match?.[1] || 'o/demo')(url);
+  });
+  try {
+    const result = await Promise.all(Array.from({length: 9}, (_, i) =>
+      inspectRepository('https://github.com/o/repo-' + i)
+    ));
+    assert.ok(result.every((entry) => entry.ok));
+    assert.ok(peak <= 4, 'peak concurrent GitHub requests: ' + peak);
+  } finally { net.restore(); clearInspectionCache(); }
+});

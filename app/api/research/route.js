@@ -18,7 +18,7 @@ const gate = createGate(MAX_CONCURRENT_AI_REQUESTS);
 
 export async function POST(req) {
   const client = clientLimiter.check(getClientKey(req.headers));
-  if (!client.allowed || !globalLimiter.check('global').allowed) {
+  if (!client.allowed) {
     return json({ error: 'Too many research requests. Please try again shortly.' }, 429, { 'Retry-After': String(client.retryAfter || 30) });
   }
 
@@ -39,8 +39,11 @@ export async function POST(req) {
   const question = typeof body?.question === 'string' ? body.question.trim() : '';
   if (!question) return json({ error: 'Question is required.' }, 400);
   if (question.length > MAX_QUESTION_CHARS) {
-    return json({ error: `Question must be ${MAX_QUESTION_CHARS} characters or fewer.` }, 413);
+    return json({ error: `Question must be ${MAX_QUESTION_CHARS} characters or fewer.` }, 400);
   }
+
+  const global = globalLimiter.check('global');
+  if (!global.allowed) return json({ error: 'Too many research requests. Please try again shortly.' }, 429, { 'Retry-After': String(global.retryAfter || 30) });
 
   const release = gate.acquire();
   if (!release) {
