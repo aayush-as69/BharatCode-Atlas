@@ -6,11 +6,13 @@ const FLAG_LABELS={duplicate_repo:'Shared repository',minimal_description:'Minim
 export default function ProjectCard({p,compact=false}){
   const signals=Object.entries(classify(p)).filter(([,v])=>v).map(([k])=>k);
   const gem=hiddenGem(p);
+  // Only explicitly selected shortlist entries receive the distinction.
+  const isGem=Number.isFinite(p.gem) && p.gem===gem;
   return (
     <article className="card">
       <div className="cardhead">
         <span className="rank">#{p.rank}</span>
-        {gem>=50&&<span className="gem">✦ Gem {gem}</span>}
+        {isGem&&<span className="gem">✦ Gem {gem}</span>}
       </div>
       <Link href={'/projects/'+encodeURIComponent(p.id)} className="name">{p.project_name}</Link>
       <p className="desc">{p.description}</p>
