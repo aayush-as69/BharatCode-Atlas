@@ -51,7 +51,7 @@ async function loadProfile(login, headers) {
 
 export async function POST(request) {
   const limit = limiter.check(getClientKey(request.headers));
-  if (!limit.allowed || !globalLimiter.check('global').allowed) {
+  if (!limit.allowed) {
     return json({ error: 'Too many requests. Please try again shortly.' }, 429, { 'Retry-After': String(limit.retryAfter || 30) });
   }
 
@@ -78,6 +78,9 @@ export async function POST(request) {
 
   if (rawProfiles.length && !logins.length) return json({ error: 'That does not look like a GitHub username or profile URL.' }, 400);
   if (!logins.length && !building && !interests.length) return json({ error: 'Add a GitHub profile, a project idea, or at least one interest.' }, 400);
+
+  const global = globalLimiter.check('global');
+  if (!global.allowed) return json({ error: 'Too many requests. Please try again shortly.' }, 429, { 'Retry-After': String(global.retryAfter || 30) });
 
   try {
     let githubData = null;
