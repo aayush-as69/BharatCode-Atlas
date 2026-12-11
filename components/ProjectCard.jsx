@@ -10,7 +10,7 @@ export default function ProjectCard({p,compact=false}){
     <article className="card">
       <div className="cardhead">
         <span className="rank">#{p.rank}</span>
-        {gem>0&&<span className="gem">✦ Gem {gem}</span>}
+        {gem>=50&&<span className="gem">✦ Gem {gem}</span>}
       </div>
       <Link href={'/projects/'+encodeURIComponent(p.id)} className="name">{p.project_name}</Link>
       <p className="desc">{p.description}</p>
