@@ -4,6 +4,9 @@
 
 ## Fields
 
+The file is an object with `source` (the page it was captured from), `extracted_at` (capture time), `count` and
+`projects`. Each entry in `projects` has:
+
 | Field | Meaning |
 |---|---|
 | `id` | Stable id derived from the repository (`owner-repo`, `-2`, `-3` for repeated repositories). Not derived from rank. |
