@@ -1,9 +1,9 @@
 import Nav from '@/components/Nav';
 import Link from 'next/link';
+import {Suspense} from 'react';
 import {notFound,redirect} from 'next/navigation';
 import {findProject} from '@/lib/source';
 import {inspectRepository} from '@/lib/github';
-import {compactIntelligence} from '@/lib/research-storage';
 import StudyButton from '@/components/StudyButton';
 
 const FLAG_NOTES={
@@ -33,14 +33,12 @@ export default async function ProjectPage({params}){
   if(!p) notFound();
   // Old rank-based links (/projects/p012) keep working and redirect to the stable id.
   if(p.id!==decoded) redirect('/projects/'+encodeURIComponent(p.id));
-  const repo=await inspectRepository(p.github_repo);
-
   return <div className="shell"><Nav/><main id="main" className="main detail">
     <Link className="back" href="/explore">← Back to explorer</Link>
     <div className="detailhead" style={{marginTop:16}}>
       <div><div className="eyebrow">Project #{p.rank}</div><h1>{p.project_name}</h1><p className="prose">{p.description}</p></div>
       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-        <StudyButton project={p} repositoryIntelligence={compactIntelligence(repo)}/>
+        <StudyButton project={p}/>
         <Link className="button" href={'/compare?projects='+encodeURIComponent(p.id)}>Compare this →</Link>
         <a className="button" href={p.github_repo} target="_blank" rel="noreferrer">Open GitHub ↗</a>
       </div>
@@ -52,10 +50,23 @@ export default async function ProjectPage({params}){
       <div className="kpi"><b>{p.votes}</b><span>Votes</span></div>
       <div className="kpi"><b>{p.github_stars}</b><span>GitHub stars at source capture</span></div>
       <div className="kpi"><b>{p.community_score.toFixed(1)}</b><span>Community score</span></div>
-      {repo?.ok?<div className="kpi"><b>{repo.repository.language||'—'}</b><span>GitHub primary language</span></div>:null}
     </div>
 
-    <div className="two section">
+    <Suspense fallback={<section className="panel section" role="status">Loading repository evidence…</section>}>
+      <RepositoryEvidence project={p}/>
+    </Suspense>
+
+    <section className="panel section">
+      <h2>Source description</h2>
+      <p className="prose">{p.description}</p>
+      <a href={p.github_repo} target="_blank" rel="noreferrer" style={{color:'var(--accent)'}}>Inspect the source repository ↗</a>
+    </section>
+  </main></div>;
+}
+
+async function RepositoryEvidence({project:p}) {
+  const repo=await inspectRepository(p.github_repo);
+  return <div className="two section">
       <section className="panel">
         <div className="sectionhead"><div><h2>Repository intelligence</h2><p>Current public GitHub evidence.</p></div></div>
         {repo?.ok ? <>
@@ -93,12 +104,5 @@ export default async function ProjectPage({params}){
         <div className="list">{Object.entries(repo.evidence?.technologies||{}).slice(0,10).map(([name,hits])=><div key={name}><b>{name}</b><small>{hits.join(' · ')}</small></div>)}</div>
         </>}
       </section>
-    </div>
-
-    <section className="panel section">
-      <h2>Source description</h2>
-      <p className="prose">{p.description}</p>
-      <a href={p.github_repo} target="_blank" rel="noreferrer" style={{color:'var(--accent)'}}>Inspect the source repository ↗</a>
-    </section>
-  </main></div>;
+    </div>;
 }

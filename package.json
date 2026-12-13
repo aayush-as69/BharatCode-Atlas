@@ -11,14 +11,17 @@
     "verify:data": "node scripts/verify-data.mjs",
     "test": "node --import ./test/helpers/register.mjs --test test/*.test.mjs",
     "data:sync": "node scripts/sync-projects.mjs",
-    "audit:prod": "npm audit --omit=dev --audit-level=high"
+    "audit:prod": "npm audit --omit=dev --audit-level=high",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test:e2e": "playwright test",
+    "test:e2e:install": "playwright install chromium"
   },
-  "type": "module",
   "dependencies": {
     "next": "15.5.29",
+    "openai": "6.49.0",
     "react": "19.2.9",
-    "react-dom": "19.2.9",
-    "openai": "6.49.0"
+    "react-dom": "19.2.9"
   },
   "packageManager": "npm@11.6.2",
   "engines": {
@@ -28,5 +31,12 @@
     "next": {
       "postcss": "^8.5.32"
     }
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
+    "@playwright/test": "^1.66.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^15.5.29",
+    "globals": "^17.15.0"
   }
 }

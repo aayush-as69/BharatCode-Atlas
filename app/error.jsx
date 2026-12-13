@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import Nav from '@/components/Nav';
 
 export default function ErrorBoundary({reset}){
@@ -12,7 +13,7 @@ export default function ErrorBoundary({reset}){
     </div>
     <div style={{display:'flex',gap:8,marginTop:20,flexWrap:'wrap'}}>
       <button className="button primary" type="button" onClick={()=>reset()}>Try again</button>
-      <a className="button" href="/">Back to overview</a>
+      <Link className="button" href="/">Back to overview</Link>
     </div>
   </main></div>;
 }
