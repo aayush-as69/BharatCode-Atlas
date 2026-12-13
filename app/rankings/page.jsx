@@ -17,7 +17,7 @@ export default async function Rankings(){
   return <div className="shell"><Nav/><main id="main" className="main">
     <div className="eyebrow">Research rankings</div>
     <h1 className="title">What should you investigate?</h1>
-    <p className="sub">Rankings are Atlas research signals, not official competition awards. They combine each project's published description, votes, stars and community score. Repository-level evidence is available on individual project pages and in Compare.</p>
+    <p className="sub">Rankings are Atlas research signals, not official competition awards. They combine each project&apos;s published description, votes, stars and community score. Repository-level evidence is available on individual project pages and in Compare.</p>
     <section className="section">
       {categories.map(([label,key])=>{
         const all=rows.filter(x=>scoreFor(x,key)>0);

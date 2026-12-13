@@ -45,9 +45,14 @@ Before sending a change:
 ```bash
 npm run verify:js     # JavaScript-only rule
 npm run verify:data   # dataset integrity
+npm run lint          # ESLint (next/core-web-vitals + core JS rules)
 npm test              # unit and route tests, no network needed
 npm run build
+npm run audit:prod    # production dependency audit
+npm run test:e2e      # Playwright (build first; installs Chromium once)
 ```
+
+`npm run test:e2e` starts the production server on port 3100 and runs Chromium desktop and mobile projects. Install the browser once with `npm run test:e2e:install`.
 
 ## How it works
 
@@ -102,6 +107,10 @@ Copy `.env.example` to `.env.local` (git-ignored). Every variable is optional.
 | `BHARATCODE_BASE_URL` | Model API base URL (default `https://bharatcode.ai/api/model/v1`). |
 | `BHARATCODE_MODEL` | Model name (default `qwen-3.8-27b`). |
 | `TRUSTED_IP_HEADER` | A request header that **your own proxy or CDN always sets** to the real client IP (for example `cf-connecting-ip`). Used for per-client rate limiting. |
+| `TRUST_PROXY_XFF` | Set to `true` only when a trusted reverse proxy appends `x-forwarded-for`. Atlas then uses the **last** hop. Leave unset otherwise. |
+| `RATE_LIMIT_REDIS_URL` / `RATE_LIMIT_REDIS_TOKEN` | Redis REST endpoint and token (Upstash-compatible). When set, rate-limit counters are shared atomically across instances. |
+| `RATE_LIMIT_REQUIRE_SHARED` | Set to `true` to **disable expensive operations** (model calls, GitHub fan-out) when no shared store is configured, instead of silently using per-instance counters. |
+| `CACHE_REDIS_URL` / `CACHE_REDIS_TOKEN` | Optional shared cache for repository inspections. Falls back to the `RATE_LIMIT_REDIS_*` credentials when omitted. |
 
 ## Security and privacy
 
@@ -122,7 +131,11 @@ Copy `.env.example` to `.env.local` (git-ignored). Every variable is optional.
 
 Both routes accept only `application/json` (415 otherwise), refuse browser-declared cross-site requests (403), and give up on a request body that stalls for 5 seconds (408). Project text sent to the model is escaped so it cannot close the evidence fence.
 
-Rate limits are keyed by client IP. A header the platform does not overwrite can be forged, so Atlas trusts only: the header named by `TRUSTED_IP_HEADER` when set; on Vercel, `x-vercel-forwarded-for` or `x-real-ip`; otherwise the **last** `x-forwarded-for` hop only when `TRUST_PROXY_XFF=true` and a trusted reverse proxy overwrites/appends the header. A bare `x-real-ip` is not trusted off-platform. Without a trusted proxy configuration, all requests share the `unknown` client key; configure your deployment proxy explicitly before exposing the API publicly. Counters live in memory per server instance, so on serverless platforms this is a best-effort guard, not a global quota. Use a shared store or your platform's rate limiting if you need strict quotas.
+Rate limits are keyed by client IP. A header the platform does not overwrite can be forged, so Atlas trusts only: the header named by `TRUSTED_IP_HEADER` when set; on Vercel, `x-vercel-forwarded-for` or `x-real-ip`; otherwise the **last** `x-forwarded-for` hop only when `TRUST_PROXY_XFF=true` and a trusted reverse proxy overwrites/appends the header. A bare `x-real-ip` is not trusted off-platform. Without a trusted proxy configuration, all requests share the `unknown` client key; configure your deployment proxy explicitly before exposing the API publicly.
+
+Counters use a pluggable store (`lib/rate-limit-store.js`). The default in-memory adapter is per server instance and is **not** global protection; every response reports its scope via `X-RateLimit-Scope: local|shared`. Configure `RATE_LIMIT_REDIS_URL`/`RATE_LIMIT_REDIS_TOKEN` to use an atomic Redis counter shared by all instances. If `RATE_LIMIT_REQUIRE_SHARED=true` and no shared store is configured, expensive operations return `503` instead of silently relying on per-instance limits. A shared-store outage fails closed for expensive operations and falls back to the local limiter (with `X-RateLimit-Degraded: true`) for cheap per-client limits.
+
+Malformed requests consume a per-client abuse budget but never the global/model quota: body validation happens before the global limiter and the concurrency gate.
 
 ### Dependencies
 
@@ -132,23 +145,35 @@ Direct production dependencies are pinned in `package.json` (Next.js 15.5.x, Rea
 
 **Stack:** Next.js 15, React 19, Node.js, JavaScript and JSX only, CSS, and the GitHub REST API. There is no TypeScript source or `tsconfig.json`; `npm run verify:js` enforces that.
 
-**Tests:** `npm test` runs `node:test` suites for scoring, retrieval, redaction, repository heuristics, the rate limiter, request-body caps, dataset integrity, browser storage, the GitHub inspector (against a mocked GitHub) and both API routes. No network or extra dependencies are needed.
+**Tests:** `npm test` runs `node:test` suites for scoring, retrieval, redaction, repository heuristics, the local and shared rate-limit stores, the cache abstraction, the AI provider, request-body caps, dataset integrity, browser storage and revisions, the GitHub inspector (against a mocked GitHub) and both API routes. No network or API keys are needed. `npm run test:e2e` runs Playwright browser tests for the homepage, explorer, project pages, Hidden Gems, For You, the research workspace (including cross-tab conflicts), responsive navigation and the API contracts.
 
-**GitHub calls:** every request has an 8 second timeout, successful inspections are cached in memory for one hour, failures are cached for five minutes so a page cannot hammer GitHub while it is rate limiting, and `/intelligence` samples the 12 top-ranked repositories per request with bounded concurrency (never at build time).
+**Linting:** `npm run lint` uses ESLint 9 with `next/core-web-vitals`, React hooks, accessibility and import rules, plus `no-undef`/`no-unused-vars`. `npm run lint:fix` applies safe fixes. Build output, dependencies and Playwright artifacts are ignored.
+
+**GitHub calls:** every request has an 8 second timeout and at most one jittered retry for network errors or 5xx responses. At most four outbound requests run concurrently per instance, and a slot is handed directly to the next waiter so the limit cannot be exceeded. Successful inspections are cached for an hour (keyed by repository, full/light mode and a cache version), failures for five minutes, and stale evidence is served when a refresh fails or a quota cooldown is active. A quota-exhaustion header (`x-ratelimit-remaining: 0`) starts a cooldown until the reset time. `/intelligence` samples 12 distinct repositories per request with an 8 second page budget; unfinished inspections keep running and populate the cache. Evidence age is shown on the page.
+
+**Caching:** `lib/cache.js` provides a TTL cache with namespaced, versioned keys and a pluggable store. The default is in-memory per instance; set the Redis variables for a shared cache. Light and full inspections never share a cache entry.
+
+**Browser storage:** research entries carry a `revision`. Saving checks the revision you opened; if another tab changed the entry, Atlas shows a conflict and requires an explicit reload or overwrite instead of silently discarding notes. Entries deleted elsewhere are not recreated. Corrupt storage loads as empty, quota errors are reported, and legacy entries without a revision migrate safely.
+
+### AI provider
+
+`lib/ai-provider.js` calls the Responses API and falls back to Chat Completions only for `404`/`405`/`501`. Timeouts, auth failures, rate limiting, empty output and unexpected response shapes all produce a safe message; raw provider errors are never returned or logged with secrets. No matching projects means no model call. Live BharatCode compatibility depends on the deployment's credentials and model identifier (`BHARATCODE_MODEL`); unit tests use a deterministic mock, so live gateway compatibility is not proven by CI.
 
 ### CI
 
-GitHub Actions runs on Node 20 and 22:
+GitHub Actions runs `atlas-ci.yml` on Node 20 and 22:
 
 ```text
-npm ci → verify:js → verify:data → test → build
+npm ci → verify:js → verify:data → lint → test → build → audit:prod
 ```
 
-A separate workflow, `atlas-audit.yml`, runs `npm run audit:prod` weekly and on demand (Actions → Atlas dependency audit → Run workflow). It is kept apart so a newly published advisory does not block unrelated pull requests, and it fails visibly when one is found. Workflows have read-only `contents` permission, and actions are pinned to full commit SHAs.
+A second job installs Chromium and runs the Playwright suite against a production build, uploading traces, screenshots and the HTML report on failure. Workflows use read-only `contents` permission, dependency caching, concurrency cancellation, timeouts and no production secrets. A separate `atlas-audit.yml` also runs `npm run audit:prod` weekly and on demand so a newly published advisory is visible without blocking unrelated pull requests.
 
 ### Deployment
 
 Atlas is a standard Next.js app: `npm ci && npm run build && npm start`. It needs no database. Set the optional variables in your platform and probe `/` for health. Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) are set in `next.config.mjs`; add a `Content-Security-Policy` suited to your host if needed.
+
+For a multi-instance or serverless deployment, configure a shared Redis REST store and, if strict global quotas are required, set `RATE_LIMIT_REQUIRE_SHARED=true`. On Vercel the platform headers are trusted automatically; elsewhere set `TRUSTED_IP_HEADER` or `TRUST_PROXY_XFF` explicitly. Vercel preview deployments build the same way; a pending preview is not evidence of success — check the deployment status and the resulting URL.
 
 ## Limitations and roadmap
 
@@ -170,10 +195,10 @@ Possible future work:
 [`aayush-as69/BharatCode-Atlas`](https://github.com/aayush-as69/BharatCode-Atlas)
 
 
-### Audit remediation and deployment notes
+### Operational notes
 
-- **GitHub usage:** Repository inspection deduplicates simultaneous requests within an instance, caches successful inspections for an hour, samples only 12 repositories on the intelligence page, and backs off for five minutes after a GitHub quota response. Next.js fetch revalidation is also enabled. These measures do not guarantee a globally shared quota across serverless instances; for high-traffic deployment use a persistent shared cache and platform-level rate limits.
-- **AI gateway:** The researcher attempts the Responses API, then falls back to Chat Completions only when the gateway reports an unsupported endpoint (404/405/501). Actual BharatCode model compatibility must be checked with the deployment's own credentials. Never commit keys.
-- **Research notes:** Notes live only in browser storage. Entries deleted in another tab are not silently recreated when a stale editor attempts to save.
-- **HTTP and accessibility:** Verify project 404/redirect status codes on the deployed host; mobile navigation supports Escape and For You submits with Enter.
-- **Release gate:** Run `npm ci && npm run verify:js && npm run verify:data && npm test && npm run build && npm run audit:prod` before merging. A successful local build does not prove real upstream API compatibility.
+- **Status codes:** The root loading boundary was removed so `notFound()` and `redirect()` are decided before streaming. Unknown project ids return `404`; legacy `p001`-style ids return `307` to the stable id. Both are covered by Playwright tests against a production build.
+- **Shared protection:** Per-instance counters are explicitly labelled (`X-RateLimit-Scope`). Configure the Redis store for real global quotas; in-memory limits are a development/single-instance safeguard only.
+- **AI gateway:** The researcher tries Responses, then Chat Completions only for unsupported endpoints. Live BharatCode compatibility must be checked with the deployment's own credentials; CI uses mocks. Never commit keys.
+- **Research notes:** Notes live only in browser storage and use revision-based conflict handling. Entries deleted in another tab are not silently recreated when a stale editor attempts to save.
+- **Release gate:** Run `npm ci && npm run verify:js && npm run verify:data && npm run lint && npm test && npm run build && npm run audit:prod && npx playwright test` before merging. A successful local build does not prove real upstream API or Vercel behaviour.

@@ -4,7 +4,7 @@ import path from 'node:path';
 const root=process.cwd();
 const forbidden=['tsconfig.json','next-env.d.ts','next.config.ts'];
 const forbiddenExtensions=['.ts','.tsx'];
-const ignored=new Set(['node_modules','.next','.git']);
+const ignored=new Set(['node_modules','.next','.git','test-results','playwright-report','graphify-out']);
 
 function walk(dir){
   const entries=fs.readdirSync(dir,{withFileTypes:true});

@@ -1,9 +1,13 @@
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { installFetch, jsonResponse, b64 } from './helpers/mock-fetch.mjs';
 
 delete process.env.GITHUB_TOKEN;
 const { inspectRepository, parseRepoUrl, mapLimit, clearInspectionCache } = await import('../lib/github.js');
+
+// Inspection cache and the upstream quota cooldown are module state. Reset them
+// before every test so a rate-limit test cannot leak a cooldown into later ones.
+beforeEach(() => clearInspectionCache());
 
 const FAKE_KEY = 'abcdef123456ZZ';
 const files = {
@@ -179,4 +183,49 @@ test('GitHub inspections never exceed four simultaneous outbound requests', asyn
     assert.ok(result.every((entry) => entry.ok));
     assert.ok(peak <= 4, 'peak concurrent GitHub requests: ' + peak);
   } finally { net.restore(); clearInspectionCache(); }
+});
+
+test('inspection: light and full results use separate cache entries', async () => {
+  const net = installFetch(githubHandler('o/mix'));
+  try {
+    const light = await inspectRepository('https://github.com/o/mix', { light: true });
+    assert.ok(light.evidence.source_files.every((f) => f.preview === null));
+    const callsAfterLight = net.calls.length;
+    const full = await inspectRepository('https://github.com/o/mix');
+    assert.ok(net.calls.length > callsAfterLight, 'a full inspection must not reuse the light entry');
+    assert.ok(full.evidence.source_files.some((f) => f.preview), 'full inspection fetches previews');
+  } finally { net.restore(); }
+});
+
+test('inspection: an exhausted quota header puts later inspections on cooldown', async () => {
+  let calls = 0;
+  const reset = String(Math.floor(Date.now() / 1000) + 600);
+  const net = installFetch(() => {
+    calls++;
+    return jsonResponse(
+      { full_name: 'o/q', default_branch: 'main', stargazers_count: 1, forks_count: 0, open_issues_count: 0, language: 'JS', updated_at: '2026-01-01T00:00:00Z' },
+      200,
+      { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': reset }
+    );
+  });
+  try {
+    await inspectRepository('https://github.com/o/q');
+    const before = calls;
+    const other = await inspectRepository('https://github.com/o/other-repo');
+    assert.equal(other.ok, false);
+    assert.equal(other.rateLimited, true);
+    assert.equal(calls, before, 'no outbound request is made during the cooldown');
+  } finally { net.restore(); }
+});
+
+test('inspection: cache version and mode are reported, never shared', async () => {
+  const net = installFetch(githubHandler('o/ver'));
+  try {
+    const full = await inspectRepository('https://github.com/o/ver');
+    assert.ok(full.evidence.source_files.some((f) => f.preview));
+    assert.equal((await inspectRepository('https://github.com/o/ver')).cache, 'memory');
+    const light = await inspectRepository('https://github.com/o/ver', { light: true });
+    assert.ok(light.evidence.source_files.every((f) => f.preview === null), 'a light request never reuses the full entry');
+    assert.equal((await inspectRepository('https://github.com/o/ver', { light: true })).cache, 'memory');
+  } finally { net.restore(); }
 });

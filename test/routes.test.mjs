@@ -209,3 +209,26 @@ test('research: malformed requests from different clients do not exhaust shared 
   }
   assert.equal((await call(research, { question: 'security' })).status, 200);
 });
+
+test('for-you: rejects cross-site requests and oversized bodies', async () => {
+  const cross = await call(forYou, {}, { headers: { 'sec-fetch-site': 'cross-site' } });
+  assert.equal(cross.status, 403);
+  const big = await call(forYou, null, { raw: JSON.stringify({ building: 'x'.repeat(9_000) }) });
+  assert.equal(big.status, 413);
+});
+
+test('for-you: an internal-looking URL is not a GitHub username and is rejected before any fetch', async () => {
+  const net = installFetch(() => { throw new Error('network must not be used'); });
+  try {
+    for (const github of ['http://169.254.169.254/latest/meta-data', 'file:///etc/passwd', 'https://github.com.evil.test/a']) {
+      assert.equal((await call(forYou, { github })).status, 400, github);
+    }
+    assert.equal(net.calls.length, 0);
+  } finally { net.restore(); }
+});
+
+test('responses advertise whether rate limiting is local or shared', async () => {
+  const res = await call(research, { question: 'security' });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-ratelimit-scope'), 'local');
+});

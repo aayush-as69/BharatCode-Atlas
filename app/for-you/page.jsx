@@ -104,11 +104,10 @@ export default function ForYou(){
     <p className="sub">Build a research profile from your GitHub and interests. Atlas uses it to find projects worth studying.</p>
 
     <section className="panel section">
-      <form onSubmit={e=>{e.preventDefault();run();}}>
       <div className="two">
         <div>
           <label className="label" htmlFor="fy-github">GitHub profile</label>
-          <input id="fy-github" className="input" value={github} onChange={e=>setGithub(e.target.value)} placeholder="username or github.com/username" maxLength={200}/>
+          <input id="fy-github" className="input" value={github} onChange={e=>setGithub(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();run();}}} placeholder="username or github.com/username" maxLength={200}/>
           <div className="tags" style={{marginTop:10}}>
             {repos.map((x,i)=><span className="chip" key={x+'-'+i}>{x}<button type="button" aria-label={'Remove '+x} onClick={()=>setRepos(repos.filter((_,j)=>j!==i))} style={{marginLeft:8}}>×</button></span>)}
           </div>
@@ -117,23 +116,22 @@ export default function ForYou(){
             <button type="button" onClick={addProfile} className="tag">+ Add</button>
           </div>}
           <label className="label" htmlFor="fy-building" style={{marginTop:18}}>What are you building?</label>
-          <textarea id="fy-building" className="input" rows="5" value={building} onChange={e=>setBuilding(e.target.value)} maxLength={1000} placeholder="I'm building an AI voice agent for customer support..."/>
+          <textarea id="fy-building" className="input" rows="5" value={building} onChange={e=>setBuilding(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();run();}}} maxLength={1000} placeholder="I'm building an AI voice agent for customer support..."/>
         </div>
         <div>
           <p className="label" id="fy-interests">What do you want to learn?</p>
           <div className="tags" role="group" aria-labelledby="fy-interests" style={{marginTop:10}}>
             {interests.map(x=><button type="button" aria-pressed={selected.includes(x)} className={'tag '+(selected.includes(x)?'active':'')} key={x} onClick={()=>toggleInterest(x)}>{x}</button>)}
           </div>
-          <button className="button" type="submit" style={{marginTop:20}} disabled={loading}>{loading?'Building your profile…':'Refresh recommendations →'}</button>
+          <button className="button" type="button" onClick={run} style={{marginTop:20}} disabled={loading}>{loading?'Building your profile…':'Refresh recommendations →'}</button>
           <button type="button" className="tag" style={{marginTop:10,display:'block'}} onClick={clear}>Clear profile</button>
           {error&&<p role="alert" className="notice" style={{marginTop:12}}>{error}</p>}
           <div className="panel" style={{marginTop:14,padding:12}}>
             <b style={{fontSize:12}}>Privacy note</b>
-            <p style={{fontSize:12,color:'var(--muted)',lineHeight:1.6,margin:'6px 0 0'}}>Atlas sends the GitHub usernames, description and interests you enter to its server so it can read public GitHub profile data and score projects; it does not store them there. Your settings and results are saved only in this browser's local storage. Atlas never asks for your GitHub password or private repository access.</p>
+            <p style={{fontSize:12,color:'var(--muted)',lineHeight:1.6,margin:'6px 0 0'}}>Atlas sends the GitHub usernames, description and interests you enter to its server so it can read public GitHub profile data and score projects; it does not store them there. Your settings and results are saved only in this browser&apos;s local storage. Atlas never asks for your GitHub password or private repository access.</p>
           </div>
         </div>
       </div>
-      </form>
     </section>
 
     {result?.notFound?.length?<p className="notice section" role="status">Some profiles were not found and were left out: {result.notFound.join(', ')}. These recommendations reflect only the profiles that were found.</p>:null}

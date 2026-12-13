@@ -1,9 +1,9 @@
 'use client';
 
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import Nav from '@/components/Nav';
-import {loadResearch,saveResearch,newEntryId,EMPTY_NOTES,RESEARCH_KEY,RESEARCH_STATUSES,RESEARCH_COLLECTIONS} from '@/lib/research-storage';
+import {loadResearch,addResearchEntry,updateResearchEntry,deleteResearchEntry,newEntryId,EMPTY_NOTES,RESEARCH_KEY,RESEARCH_STATUSES,RESEARCH_COLLECTIONS} from '@/lib/research-storage';
 
 const statuses=RESEARCH_STATUSES;
 const collections=RESEARCH_COLLECTIONS;
@@ -15,6 +15,11 @@ export default function Research(){
   const [collection,setCollection]=useState('All');
   const [search,setSearch]=useState('');
   const [message,setMessage]=useState('');
+  const [conflict,setConflict]=useState(null);
+  // The storage listener is registered once, so it reads the latest selection
+  // and form through a ref instead of a stale closure.
+  const stateRef=useRef({selected:null,form:EMPTY_NOTES});
+  stateRef.current={selected,form};
 
   useEffect(()=>{
     setItems(loadResearch());
@@ -22,51 +27,77 @@ export default function Research(){
     const onStorage=e=>{if(e.key===RESEARCH_KEY||e.key===null){
       const current=loadResearch();
       setItems(current);
-      setSelected(previous=>previous && !current.some(x=>x.id===previous.id) ? null : previous);
+      const {selected:currentSelection,form:currentForm}=stateRef.current;
+      if(currentSelection){
+        const stored=current.find(x=>x.id===currentSelection.id);
+        if(!stored){
+          setSelected(null);
+          setConflict(null);
+          setMessage('This entry was deleted in another tab.');
+          return;
+        }
+        setSelected(stored);
+        // Do not silently replace notes the user is editing: surface a conflict.
+        if(currentForm.id===stored.id&&stored.revision!==currentForm.revision){
+          setConflict(stored);
+          setMessage('This entry changed in another tab. Reload it or overwrite it explicitly.');
+          return;
+        }
+      }
       setMessage('Research library updated in another tab.');
     }};
     window.addEventListener('storage',onStorage);
     return ()=>window.removeEventListener('storage',onStorage);
   },[]);
 
-  // Returns true when saved. State only changes after a successful write, so the
-  // screen never shows data that is not actually stored.
-  function persist(next){
-    const result=saveResearch(next);
-    if(!result.ok){setMessage(result.error);return false;}
-    setItems(next);
-    setMessage('');
-    return true;
-  }
-
   function openItem(item){
     setSelected(item);
     setForm({...EMPTY_NOTES,...item});
+    setConflict(null);
     setMessage('');
   }
 
-  function save(){
+  // force=true overwrites whatever another tab stored, after the user chose to.
+  function save(force=false){
     if(!form.project?.id) return;
-    const now=new Date().toISOString();
-    const nextItem={...form,id:form.id||newEntryId(),createdAt:form.createdAt||now,updatedAt:now};
-    const latest=loadResearch();
-    if(form.id && !latest.some(x=>x.id===form.id)) {
-      setMessage('This entry was deleted in another tab. It was not restored.');
-      setSelected(null);
+    if(form.id){
+      const latest=loadResearch();
+      const current=latest.find(x=>x.id===form.id);
+      if(!current){
+        setMessage('This entry was deleted in another tab. It was not restored.');
+        setSelected(null);
+        return;
+      }
+      const expected=force?current.revision:(form.revision||0);
+      const result=updateResearchEntry(form.id,{...form},expected);
+      if(!result.ok){
+        if(result.deleted){setMessage('This entry was deleted in another tab. It was not restored.');setSelected(null);return;}
+        if(result.conflict){setConflict(result.current);setMessage('This entry changed in another tab. Reload it or overwrite it explicitly.');return;}
+        setMessage(result.error||'Could not save this entry.');
+        return;
+      }
+      setConflict(null);
+      setItems(loadResearch());
+      setSelected(result.entry);
+      setForm({...EMPTY_NOTES,...result.entry});
+      setMessage('Saved.');
       return;
     }
-    const next=latest.some(x=>x.id===nextItem.id)
-      ?latest.map(x=>x.id===nextItem.id?nextItem:x)
-      :[nextItem,...latest];
-    if(persist(next)){
-      setSelected(nextItem);
-      setForm(nextItem);
-      setMessage('Saved.');
-    }
+    const result=addResearchEntry({...form,id:newEntryId()});
+    if(!result.ok){setMessage(result.error||'Could not save this entry.');return;}
+    const saved=result.entry;
+    setItems(loadResearch());
+    setSelected(saved);
+    setForm({...EMPTY_NOTES,...saved});
+    setMessage('Saved.');
   }
 
   function remove(id){
-    if(persist(loadResearch().filter(x=>x.id!==id))) setSelected(null);
+    const result=deleteResearchEntry(id);
+    if(!result.ok){setMessage(result.error||'Could not delete this entry.');return;}
+    setItems(loadResearch());
+    setSelected(null);
+    setConflict(null);
   }
 
   function update(key,value){setForm(f=>({...f,[key]:value}));}
@@ -83,6 +114,8 @@ export default function Research(){
     <div className="eyebrow">Personal workspace</div>
     <h1 className="title">My research.</h1>
     <p className="sub">Turn projects into study notes, architecture observations, ideas, questions, and implementation lessons. Everything here stays in this browser.</p>
+
+    {message&&<p role="status" className="notice section">{message}</p>}
 
     <section className="panel section">
       <div className="sectionhead">
@@ -153,10 +186,18 @@ export default function Research(){
         </div>)}
       </div>
 
+      {conflict&&<div className="panel" role="alert" style={{marginTop:16,borderColor:'var(--accent)'}}>
+        <h3>This entry changed in another tab</h3>
+        <p className="prose">Your edits are still here. Reload the version saved in the other tab, or overwrite it with your changes.</p>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+          <button type="button" className="button" onClick={()=>save(true)}>Overwrite with my changes</button>
+          <button type="button" className="chip" onClick={()=>openItem(conflict)}>Reload saved version</button>
+        </div>
+      </div>}
+
       <div style={{display:'flex',gap:8,marginTop:16,alignItems:'center',flexWrap:'wrap'}}>
-        <button className="button" type="button" onClick={save}>Save research</button>
+        <button className="button" type="button" onClick={()=>save()}>Save research</button>
         {form.id&&<button className="chip" type="button" onClick={()=>remove(form.id)}>Delete</button>}
-        {message&&<span role="status" className="notice">{message}</span>}
       </div>
     </section>}
 

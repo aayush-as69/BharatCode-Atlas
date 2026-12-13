@@ -1,5 +1,6 @@
 import { getProjects, userOpportunity, buildUserProfile, STRONG_MATCH_SCORE, INTEREST_LABELS } from '@/lib/source';
-import { createRateLimiter, getClientKey } from '@/lib/rate-limit';
+import { createRateLimiter, createAsyncRateLimiter, getClientKey } from '@/lib/rate-limit';
+import { createRateLimitStoreFromEnv, resolveRateLimitPolicy } from '@/lib/rate-limit-store';
 import { readJsonCapped, rejectUnsuitableRequest, BodyTooLargeError, BodyTimeoutError, json } from '@/lib/http';
 import { mapLimit } from '@/lib/github';
 
@@ -10,9 +11,24 @@ const MAX_TEXT = 1_000;
 const GITHUB_TIMEOUT_MS = 8_000;
 const LOGIN_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 
-const limiter = createRateLimiter({ windowMs: 60_000, max: 10 });
+const policy = resolveRateLimitPolicy();
+const { store, distributed } = createRateLimitStoreFromEnv();
+const limiter = createAsyncRateLimiter({
+  store, windowMs: 60_000, max: 10, namespace: 'for-you:client',
+  fallback: createRateLimiter({ windowMs: 60_000, max: 10 })
+});
 // Ceiling across all clients: each request fans out to up to ~10 GitHub calls.
-const globalLimiter = createRateLimiter({ windowMs: 60_000, max: 120, maxKeys: 1 });
+// With a shared store this is enforced across instances.
+const globalLimiter = createAsyncRateLimiter({
+  store, windowMs: 60_000, max: 120, namespace: 'for-you:global', failClosed: true
+});
+const scope = distributed ? 'shared' : 'local';
+const rateHeaders = (result, extra = {}) => ({
+  'X-RateLimit-Scope': scope,
+  ...(result?.degraded ? { 'X-RateLimit-Degraded': 'true' } : {}),
+  ...extra
+});
+const expensiveDisabled = policy.required && !distributed;
 
 class UpstreamError extends Error {
   constructor(rateLimited) {
@@ -50,9 +66,9 @@ async function loadProfile(login, headers) {
 }
 
 export async function POST(request) {
-  const limit = limiter.check(getClientKey(request.headers));
+  const limit = await limiter.check(getClientKey(request.headers));
   if (!limit.allowed) {
-    return json({ error: 'Too many requests. Please try again shortly.' }, 429, { 'Retry-After': String(limit.retryAfter || 30) });
+    return json({ error: 'Too many requests. Please try again shortly.' }, 429, rateHeaders(limit, { 'Retry-After': String(limit.retryAfter || 30) }));
   }
 
   const rejected = rejectUnsuitableRequest(request);
@@ -79,8 +95,17 @@ export async function POST(request) {
   if (rawProfiles.length && !logins.length) return json({ error: 'That does not look like a GitHub username or profile URL.' }, 400);
   if (!logins.length && !building && !interests.length) return json({ error: 'Add a GitHub profile, a project idea, or at least one interest.' }, 400);
 
-  const global = globalLimiter.check('global');
-  if (!global.allowed) return json({ error: 'Too many requests. Please try again shortly.' }, 429, { 'Retry-After': String(global.retryAfter || 30) });
+  // GitHub fan-out is the expensive part; do not start it when shared limiting
+  // is mandatory but unavailable.
+  if (logins.length && expensiveDisabled) {
+    return json({ error: 'GitHub profile analysis is disabled because shared rate limiting is required but not configured on this deployment.' }, 503, { 'Retry-After': '60' });
+  }
+
+  const global = await globalLimiter.check('global');
+  if (!global.allowed) {
+    if (global.unavailable) return json({ error: 'Profile analysis is temporarily unavailable because its rate limiter is unreachable.' }, 503, { 'Retry-After': '30' });
+    return json({ error: 'Too many requests. Please try again shortly.' }, 429, rateHeaders(global, { 'Retry-After': String(global.retryAfter || 30) }));
+  }
 
   try {
     let githubData = null;
@@ -114,7 +139,7 @@ export async function POST(request) {
       detected: userProfile.detected,
       strongMatches: recommendations.filter((x) => x.score >= STRONG_MATCH_SCORE).slice(0, 6),
       worthExploring: recommendations.filter((x) => x.score < STRONG_MATCH_SCORE).slice(0, 8)
-    });
+    }, 200, rateHeaders(global));
   } catch (error) {
     if (error instanceof UpstreamError) {
       return json({ error: error.rateLimited
